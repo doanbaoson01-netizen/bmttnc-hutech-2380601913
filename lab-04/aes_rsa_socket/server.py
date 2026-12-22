@@ -6,6 +6,7 @@ from Crypto.Util.Padding import pad, unpad
 import socket
 import threading
 import hashlib
+import struct
 
 # Initialize server socket
 server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -54,7 +55,11 @@ def handle_client(client_socket, client_address):
     clients.append((client_socket, aes_key))
 
     while True:
-        encrypted_message = client_socket.recv(1024)
+        encrypted_message = receive_packet(client_socket)
+
+        if encrypted_message is None:
+            break
+
         decrypted_message = decrypt_message(aes_key, encrypted_message)
         print(f"Received from {client_address}: {decrypted_message}")
 
@@ -62,7 +67,7 @@ def handle_client(client_socket, client_address):
         for client, key in clients:
             if client != client_socket:
                 encrypted = encrypt_message(key, decrypted_message)
-                client.send(encrypted)
+                client.sendall(struct.pack("!I", len(encrypted)) + encrypted)
 
         if decrypted_message == "exit":
             break
@@ -70,6 +75,30 @@ def handle_client(client_socket, client_address):
     clients.remove((client_socket, aes_key))
     client_socket.close()
     print(f"Connection with {client_address} closed")
+
+def receive_exactly(sock, size):
+    data = b""
+
+    while len(data) < size:
+        chunk = sock.recv(size - len(data))
+
+        if not chunk:
+            return None
+
+        data += chunk
+
+    return data
+
+
+def receive_packet(sock):
+    length_data = receive_exactly(sock, 4)
+
+    if length_data is None:
+        return None
+
+    message_length = struct.unpack("!I", length_data)[0]
+
+    return receive_exactly(sock, message_length)
 
 # Accept and handle client connections
 while True:
